@@ -1,6 +1,6 @@
 # SentinelBIM — Intelligent Construction Safety Platform
 
-**Author:** T. Inshuti Abed Patrick · 2025226044 · College of Software, Nankai University  
+**Author:** T. Inshuti Abed Patrick   
 **Phase:** 8 — Digital Twin + Intelligence Capstone
 
 ---
