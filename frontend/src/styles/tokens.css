@@ -1,0 +1,41 @@
+/**
+ * SentinelBIM — Design Tokens
+ * Author: T. Inshuti Abed Patrick · Nankai University
+ */
+
+:root {
+  /* Brand */
+  --brand-green:   #00e676;
+  --brand-cyan:    #00bcd4;
+  --brand-amber:   #ffab40;
+  --brand-red:     #ff5252;
+  --brand-purple:  #ce93d8;
+
+  /* Backgrounds */
+  --bg:  #0a0c14;
+  --bg2: #0d1018;
+  --bgc: #111520;
+  --bgh: rgba(255,255,255,.04);
+
+  /* Borders */
+  --bdr:  rgba(255,255,255,.08);
+  --bdra: rgba(255,255,255,.18);
+
+  /* Typography */
+  --tp: #e8eaf0;
+  --ts: #a8adc4;
+  --tm: #5c6285;
+
+  /* Semantic */
+  --green:  #00e676;
+  --cyan:   #00bcd4;
+  --amber:  #ffab40;
+  --red:    #ff5252;
+  --purple: #ce93d8;
+
+  /* Layout */
+  --r:  8px;
+  --rs: 5px;
+  --hh: 56px;
+  --sw: 220px;
+}

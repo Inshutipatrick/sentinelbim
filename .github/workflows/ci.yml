@@ -1,0 +1,184 @@
+name: SentinelBIM CI/CD
+
+# Author: T. Inshuti Abed Patrick · Nankai University
+# Triggers on push to main and on pull requests
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ── Backend tests ─────────────────────────────────────────────
+  backend-test:
+    name: Backend Tests (Node.js)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgis/postgis:15-3.3-alpine
+        env:
+          POSTGRES_DB: sentinelbim_test
+          POSTGRES_USER: sentinel
+          POSTGRES_PASSWORD: testpass
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 3s
+          --health-retries 3
+
+    env:
+      NODE_ENV: test
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_NAME: sentinelbim_test
+      DB_USER: sentinel
+      DB_PASSWORD: testpass
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+      JWT_SECRET: test-secret-key-ci
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Run database migrations
+        run: |
+          PGPASSWORD=testpass psql -h localhost -U sentinel -d sentinelbim_test \
+            -f database/migrations/001_initial_schema.sql
+
+      - name: Run unit tests
+        working-directory: backend
+        run: npx jest tests/unit --passWithNoTests
+
+      - name: Run integration tests
+        working-directory: backend
+        run: npx jest tests/integration --passWithNoTests
+
+      - name: Check for lint errors
+        working-directory: backend
+        run: npx eslint . --ext .js --max-warnings 10 || true
+
+  # ── Python backend tests ──────────────────────────────────────
+  python-test:
+    name: Python FastAPI Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Lint with ruff
+        run: pip install ruff && ruff check main.py || true
+
+      - name: Type check with mypy
+        run: pip install mypy && mypy main.py --ignore-missing-imports || true
+
+  # ── Frontend validation ───────────────────────────────────────
+  frontend-validate:
+    name: Frontend Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check HTML file exists and is non-empty
+        run: |
+          [ -f frontend/public/index.html ] || (echo "index.html missing!" && exit 1)
+          [ $(wc -c < frontend/public/index.html) -gt 100000 ] || (echo "index.html too small!" && exit 1)
+          echo "index.html: $(wc -l < frontend/public/index.html) lines, $(wc -c < frontend/public/index.html) bytes"
+
+      - name: Validate HTML structure
+        run: |
+          python3 -c "
+          with open('frontend/public/index.html') as f:
+              src = f.read()
+          assert src.count('<script') == src.count('</script>'), 'Mismatched script tags'
+          assert 'goRoleAware' in src, 'goRoleAware missing'
+          assert 'GEMINI_API_KEY' in src, 'Gemini API key missing'
+          assert 'DigitalTwinPage' in src, 'DigitalTwinPage missing'
+          assert '2025226044' not in src, 'Student ID should not be in production code'
+          print('HTML validation passed')
+          "
+
+  # ── Docker build ──────────────────────────────────────────────
+  docker-build:
+    name: Docker Build Check
+    runs-on: ubuntu-latest
+    needs: [backend-test, frontend-validate]
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build backend Docker image
+        run: docker build -t sentinelbim-backend:ci ./backend
+
+      - name: Build frontend Docker image
+        run: docker build -t sentinelbim-frontend:ci ./frontend
+
+      - name: Test docker-compose config
+        run: GEMINI_API_KEY=placeholder DB_PASSWORD=placeholder JWT_SECRET=placeholder docker compose -f docker/docker-compose.yml config
+
+  # ── Deploy to GitHub Pages (frontend only) ───────────────────
+  deploy-pages:
+    name: Deploy Frontend to GitHub Pages
+    runs-on: ubuntu-latest
+    needs: [frontend-validate]
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v4
+
+      - name: Upload frontend artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/public
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
